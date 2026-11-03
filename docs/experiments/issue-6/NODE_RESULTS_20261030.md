@@ -12,21 +12,21 @@ PostgreSQL은 비영속 Pod 재생성으로 UID와 데이터 fingerprint가 바�
 
 원본을 현재 HEAD의 `node_failure_results.summarize()`로 재집계해 저장된 `phases.json`과 객체 단위로 일치함을 확인했다. 원본 snapshot 197개 중 최초·최종 상태에 `final()`을 다시 적용해 통과했다. 집계 사본 `node-phases-20261030.json`은 원본과 바이트 단위로 일치한다. 문서 작성 중 AWS·클러스터를 조작하거나 장애 실험을 재실행하지 않았다.
 
-이 문서에서 stabilization window는 endpoint 제외 또는 대체 Pod Ready 이후 API 요청 지표가 안정적인지 확인하는 30초 관찰 구간을 뜻하는 프로젝트 내부 용어이며, HPA의 `stabilizationWindowSeconds` 설정과는 무관하다.
+이 문서에서 안정 관찰 구간은 endpoint 제외 또는 대체 Pod Ready 이후 30초 동안 API 요청 지표를 관찰해 안정 여부를 판정하는 구간이다.
 
 | 사건 | UTC | t0부터 관측 시간 |
 | --- | --- | ---: |
 | 중단 시작 t0 | `2026-10-29T23:40:51.154159000Z` | 0초 |
 | Node 장애 감지 | `2026-10-29T23:41:45.572565+00:00` | 54.42초 |
 | 기존 endpoint 제외 | `2026-10-29T23:41:45.572912+00:00` | 54.42초 |
-| endpoint 제외 후 최초 API 30초 stabilization window 종료 | `2026-10-29T23:42:15.572912+00:00` | 84.42초 |
+| endpoint 제외 후 최초 API 30초 안정 관찰 구간 종료 | `2026-10-29T23:42:15.572912+00:00` | 84.42초 |
 | 대체 Pod Ready 관측 | `2026-10-29T23:47:50.974223+00:00` | 419.82초 |
-| Ready 후 30초 stabilization window 종료 | `2026-10-29T23:48:20.974223+00:00` | 449.82초 |
+| Ready 후 30초 안정 관찰 구간 종료 | `2026-10-29T23:48:20.974223+00:00` | 449.82초 |
 | 같은 EC2 재시작 요청 | `2026-10-29T23:56:23.400593300Z` | — |
 | 최종 snapshot | `2026-10-29T23:57:45.883612+00:00` | — |
 | 최종 상태 검증 완료 | `2026-10-29T23:57:46.475700609Z` | — |
 
-84.42초는 endpoint 제외 후 찾은 최초 API stabilization window다. 이후까지 지속된 무오류를 뜻하지 않는다. 419.82초는 재배치 정상 상태의 관찰 시간, 449.82초는 Ready 이후 stabilization window 경계이며 연속 서비스 중단 시간이나 EC2 최종 복구 시간이 아니다.
+84.42초는 endpoint 제외 후 찾은 최초 API 안정 관찰 구간이다. 이후까지 지속된 무오류를 뜻하지 않는다. 419.82초는 재배치 정상 상태의 관찰 시간, 449.82초는 Ready 이후 안정 관찰 구간 경계이며 연속 서비스 중단 시간이나 EC2 최종 복구 시간이 아니다.
 
 | 구간 | 요청 | 실패 | 실패율 | 처리량(req/s) | p95(ms) | p99(ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -66,7 +66,7 @@ python deploy/k8s/scripts/node_failure_results.py summarize deploy/k8s/loadtest/
 
 ## Reviewer 집중 지점
 
-회차별 PostgreSQL·Redis 배치 구분, 데이터 재생성과 보존의 구분, 장애 구간 181건 실패 표기, 최초 API stabilization window와 재배치 stabilization window의 차이, 최종 taint·종료 중 Pod·EndpointSlice 판정 근거를 확인한다.
+회차별 PostgreSQL·Redis 배치 구분, 데이터 재생성과 보존의 구분, 장애 구간 181건 실패 표기, 최초 API 안정 관찰 구간과 재배치 안정 관찰 구간의 차이, 최종 taint·종료 중 Pod·EndpointSlice 판정 근거를 확인한다.
 
 ## 출처
 
