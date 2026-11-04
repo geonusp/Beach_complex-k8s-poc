@@ -2,9 +2,9 @@
 
 2026-10-26 사용자 smoke 재실행 이후 baseline·load·stress·extreme 실측과 결과 분석을 완료했다. CPU requests 조정 근거, HPA 확장·축소, 대표 load 반복의 미확장 결과 및 최종 복구 확인은 아래 회차별 기록에 남겼다. 앞선 실패·미실행 표기는 해당 시점의 이력이며 최신 상태와 구분한다.
 
-## 확인한 실행
+## 초기 실패 이력(2026-10-21)
 
-결과 원본 경로는 저장소 루트 기준이다. 아래 UTC 시각은 결과 디렉터리 라벨 기준이며 부하 시작 시각을 의미하지 않는다.
+결과 원본 경로는 저장소 루트 기준이다. 원본은 로컬에 보존하며 Git 커밋에서 제외되므로 저장소 체크아웃에 포함되지 않는다. 공개 첨부물이 아니므로 외부 독자가 해당 경로로 직접 접근할 수 없다. 아래 UTC 시각은 결과 디렉터리 라벨 기준이며 부하 시작 시각을 의미하지 않는다.
 
 | UTC 라벨 | 프로필 | 확인 결과 | 원본 디렉터리 |
 |---|---|---|---|
@@ -22,11 +22,24 @@
 
 ## 확인 범위와 원본 보존
 
-위 기록은 보존된 로컬 파일을 확인한 결과다. 이번 문서 정리에서 클러스터 재실행이나 복구 검증은 하지 않았다. 실패 원본을 보존하며, 다른 위치에서 수행한 후속 실행 결과가 있는지는 이 문서로 단정하지 않는다.
+위 초기 실패 기록은 보존된 로컬 파일을 확인한 결과이며 실패 원본은 그대로 보존한다. 이후 사용자 실행에서 확인한 성공·미통과 회차와 종료 당시 복구 결과는 아래에 구분해 기록했다. 이번 문서 최신화에서는 클러스터 재실행이나 현재 복구 상태 확인을 하지 않았다.
 
 실험 실행기: [run-hpa-experiment.sh](../../../deploy/k8s/scripts/run-hpa-experiment.sh)
 
 관련 PR: [실험 도구 구현 #33](https://github.com/geonusp/Beach_complex-k8s-poc/pull/33), [실측·검증 #34](https://github.com/geonusp/Beach_complex-k8s-poc/pull/34)
+
+## 실험 대상 설정과 이후 변경
+
+[실험용 HPA](../../../deploy/k8s/app/hpa.yaml)의 설정은 다음과 같다. smoke·baseline은 HPA 없이 실행하며 load·stress·extreme에 HPA를 적용한다.
+
+| 항목 | 설정 |
+| --- | --- |
+| 대상 | `beach` namespace의 `Deployment/beach` |
+| replica 범위 | `minReplicas: 2`, `maxReplicas: 4` |
+| CPU 목표 | requests 대비 `averageUtilization: 60`(%) |
+| 축소 안정화 구간 | `scaleDown.stabilizationWindowSeconds: 300`(초) |
+
+실측 당시 코드 상태는 각 회차에 기록했다. 일부 회차는 미커밋 변경 상태였고 실행 원본에 커밋·diff snapshot이 없어 특정 커밋의 깨끗한 상태에서 실행한 결과로 취급하지 않는다. 결과 문서의 기준 커밋 `b550af94` 이후 `b49d9355`에서 [Deployment](../../../deploy/k8s/app/deployment.yaml)의 topology spread constraint에 `matchLabelKeys: [pod-template-hash]`가 추가됐다. `b550af94`부터 이번 문서 최신화 직전 main `15b6847c`까지 HPA 설정·HPA 실험 실행기·집계기는 변경되지 않았다. 현재 매니페스트를 적용한 재실험이나 스케줄링 변경의 영향 비교는 수행하지 않았다.
 
 ## 2026-10-26 사용자 smoke 실행
 
@@ -39,9 +52,7 @@
 - 읽기 전용 후속 조회에서 실제 kubelet ServiceMonitor가 `container_cpu_cfs_throttled_seconds_total`을 drop하는 것을 확인했다. 동일 구간의 throttled CFS periods / 전체 periods 비율은 표본 5개가 0으로 조회됐다. 빈 seconds 결과를 0으로 간주한 것이 아니다.
 - 후속 runner 수정은 `k6_throttled_period_ratio`(0~1)를 수집한다. throttling 시간(초)과 다른 지표이며 누락 결과에 대한 실패 판정은 유지한다. 이 회차 분석 당시 수정 후 smoke는 미실행이었으며, 이후 `hpa-20261026T192521Z-3851`에서 301건·HTTP200·최종 복구와 전체 판정 통과를 확인했다. 상세는 아래 수정 후 smoke 성공 기록을 따른다.
 
-차트 기본 규칙: https://raw.githubusercontent.com/prometheus-community/helm-charts/kube-prometheus-stack-91.9.0/charts/kube-prometheus-stack/values.yaml
-
-지표 정의: https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md
+위 throttling seconds 지표 제외와 period ratio 대체 수집을 해석할 때 참고한 출처는 [kube-prometheus-stack 91.9.0의 기본 수집 규칙](https://raw.githubusercontent.com/prometheus-community/helm-charts/kube-prometheus-stack-91.9.0/charts/kube-prometheus-stack/values.yaml)과 [cAdvisor 지표 정의](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md)다. 실제 적용된 제외 규칙은 위 회차의 후속 ServiceMonitor 조회로 확인했다.
 
 ### 앞선 실행의 중단 보고 정정
 
@@ -102,7 +113,7 @@ HPA CPU 목표 60%는 요청량 250m일 때 평균 Pod CPU 150m, 100m일 때 60m
 
 사전 검사의 전체 요청률이 0인 경우에만 HTTP 오류율·p95의 NaN을 측정 불가 WARNING으로 기록하고 진행한다. 원본 NaN은 보존하며 0으로 변환하지 않는다. 요청률이 양수인 경우의 NaN 및 다른 필수 지표 이상·빈 결과·down target은 실패한다. 사전 검사 통과는 오류율0이나 p95 측정 성공의 증거가 아니다. 실제 baseline은 k6 원본·summary로 판정한다.
 
-관련 로컬 관측성 테스트 6개와 변경 셸 문법 검사가 통과했다. bootstrap 전체는 수정 전 HEAD에서도 재현되는 Windows Python 의존성 검사 fixture 실패로 미통과다. 이 수정 당시에는 baseline 재실행 전이었으며, 이후 결과는 다음 절에 기록했다.
+이 처리 변경 당시 관련 로컬 관측성 테스트 6개와 변경 셸 문법 검사가 통과했으며, bootstrap 전체는 수정 전 HEAD에서도 재현되는 Windows Python 의존성 검사 fixture 실패로 미통과였다. 이후 2026-10-30 별도 로컬 검증에서는 HEAD `77db2016` 위 미커밋 수정본의 bootstrap·rollout 전체 통과를 기록했다. 이는 당시 수정본의 검증 결과이며 현재 main의 재실행 결과를 의미하지 않는다. 이 수정 당시에는 baseline 재실행 전이었으며, 이후 결과는 다음 절에 기록했다.
 
 ## CPU 100m 적용 후 baseline 성공
 
@@ -180,9 +191,9 @@ HPA CPU 목표 60%는 요청량 250m일 때 평균 Pod CPU 150m, 100m일 때 60m
 
 근거: 위 회차의 `summary.json`, `remote-output.txt`; `deploy/k8s/scripts/hpa_results.py`, `lib/hpa-remote.sh`; [Kubernetes HPA 공식 문서](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/).
 
-## extreme 프로필 추가 요청
+## extreme 프로필 추가 이력(실측 전)
 
-사용자 요청으로 별도 `extreme` 프로필을 추가한다. 기본 요청률120 req/s·600초 지속 부하이며 load/stress와 같은 CPU HPA, 중단 임계값, 원본 보존 및 복구 경로를 사용한다. 기존1..200 요청률 제한을 유지하고 일반 suite에 자동 추가하지 않는다. 구현·로컬 검증 완료 후 사용자가 유휴 dev 환경과 이전 복구 완료를 확인하고 다음 명령으로 개별 실행한다.
+사용자 요청으로 별도 `extreme` 프로필을 추가했다. 기본 요청률120 req/s·600초 지속 부하이며 load/stress와 같은 CPU HPA, 중단 임계값, 원본 보존 및 복구 경로를 사용한다. 기존1..200 요청률 제한을 유지하고 일반 suite에 자동 추가하지 않는다. 당시 개별 실행 안내는 구현·로컬 검증 완료 후 사용자가 유휴 dev 환경과 이전 복구 완료를 확인하고 다음 명령을 실행하는 것이었다. 이후 실행 결과는 다음 실측 절에 기록했다.
 
 ```bash
 bash deploy/k8s/scripts/run-hpa-experiment.sh --confirm-dev extreme
