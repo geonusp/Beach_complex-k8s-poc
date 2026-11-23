@@ -268,6 +268,8 @@ elif 'scale deployment' in a: (p/'scaled').touch()
                         self.assertIn('scale deployment/beach --replicas=2', calls)
                     self.assertEqual('final_state_verified=' in run.stdout, scenario not in ("restore_failed", "api_failed"))
                     if scenario == "restore_failed": self.assertNotIn('scale deployment', calls)
+                self.assertIn('[PHASE | BASELINE] Capturing the initial cluster state before load injection', run.stdout)
+                self.assertIn('[PHASE | RECOVERY] Cleaning up the load generator and restoring the development baseline', run.stdout)
                 self.assertIn('remote_work_dir=', run.stdout)
                 self.assertFalse((work / "lock").exists())
 

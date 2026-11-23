@@ -56,4 +56,6 @@ if ! (ssm_run "$cp_id" "$payload" "$bucket" "rollout/issue-4/$label") > "$result
 fi
 credits after
 "$python_bin" "$script_dir/hpa_results.py" summarize "$result_dir/remote-output.txt" > "$result_dir/summary.json" || fail "experiment incomplete; preserve $result_dir and inspect recovery markers"
-log "HPA experiment evidence collected; results: $result_dir"
+log "[PHASE | RESULT SUMMARY] Aggregated measurements from the completed HPA experiment"
+cat "$result_dir/summary.json"
+log "[RESULT] HPA experiment evidence collected; results: $result_dir"

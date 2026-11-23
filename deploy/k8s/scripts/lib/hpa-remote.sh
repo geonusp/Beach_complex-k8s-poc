@@ -6,12 +6,17 @@ job_name="beach-k6-hpa-${work_dir##*.}"; job_name="${job_name,,}"
 hpa_created=false; job_created=false; collector_pid=''; hpa_changed=false; configmap_created=false
 start="$(date -u +%s)"
 utc() { date -u +%Y-%m-%dT%H:%M:%S.%NZ; }
+phase() {
+  printf '\n========== [PHASE | %s] %s ==========' "$1" "$2"
+  printf '\n'
+}
 snapshot() {
   "${k[@]}" get pods,deployments,services,endpointslices,nodes,hpa,jobs -o json > "$work_dir/state.json"
   python3 "$work_dir/hpa_results.py" sample "$work_dir/state.json"
 }
 finish() {
   status=$?; trap - EXIT; set +e
+  phase 'RECOVERY' 'Cleaning up the load generator and restoring the development baseline'
   echo "recovery_requested=$(utc)"
   if [[ "$job_created" == true ]]; then
     "${k[@]}" delete job "$job_name" --wait=true --timeout=60s || status=1
@@ -52,7 +57,9 @@ mkdir /tmp/beach-hpa-active || { echo 'ERROR: another HPA experiment or stale lo
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-echo "profile=$profile"; echo "request_rate=$rate"; echo "started=$(utc)"
+echo "[EXPERIMENT] HPA sustained-load validation"
+echo "[CONFIG] profile=$profile | target_rate=${rate} req/s | started=$(utc)"
+phase 'BASELINE' 'Capturing the initial cluster state before load injection'
 snapshot
 echo 'initial_state:'; cat "$work_dir/state.json"; echo
 kubectl --request-timeout=10s get pods -A -o json > "$work_dir/all-pods.json"
@@ -66,10 +73,12 @@ python3 "$work_dir/hpa_results.py" preflight "$work_dir/preflight.json" "$work_d
 kubectl --request-timeout=10s get --raw /apis/metrics.k8s.io/v1beta1/namespaces/beach/pods > "$work_dir/metrics-before.json"
 cat "$work_dir/metrics-before.json"; echo
 if [[ "$profile" == load || "$profile" == stress || "$profile" == extreme ]]; then
+  phase 'AUTOSCALING SETUP' 'Creating the temporary HPA for this experiment'
   sed "s/name: beach-experiment/name: $job_name/" "$work_dir/hpa.yaml" > "$work_dir/run-hpa.yaml"
   hpa_created=true; hpa_changed=true
   "${k[@]}" create -f "$work_dir/run-hpa.yaml"
 fi
+phase 'LOAD INJECTION' 'Creating the k6 job and starting sustained traffic'
 "${k[@]}" create configmap "$job_name" --from-file="$work_dir/hpa.js"
 configmap_created=true
 sed -e "s/beach-k6-failure/$job_name/g" -e 's/failure.js/hpa.js/g' "$work_dir/k6-failure-job.yaml" > "$work_dir/job.yaml"
@@ -78,6 +87,7 @@ sed -e "s/beach-k6-failure/$job_name/g" -e 's/failure.js/hpa.js/g' "$work_dir/k6
 job_created=true
 kubectl -n beach logs --follow --pod-running-timeout=120s --request-timeout=0 "job/$job_name" -c k6 > "$work_dir/k6.log" 2>&1 &
 collector_pid=$!
+phase 'OBSERVATION' 'Sampling pods, HPA state, and CPU metrics while load is active'
 deadline=$((SECONDS + 720)); completed=false
 while ((SECONDS < deadline)); do
   snapshot
@@ -88,6 +98,7 @@ while ((SECONDS < deadline)); do
   sleep 10
 done
 [[ "$completed" == true ]] || { echo 'ERROR: k6 deadline exceeded'; exit 1; }
+phase 'LOAD COMPLETE' 'The k6 job completed; checking HPA scale-down behavior'
 echo "load_finished=$(utc)"
 if [[ "$hpa_created" == true ]]; then
   deadline=$((SECONDS + 660)); down=false
@@ -98,6 +109,7 @@ if [[ "$hpa_created" == true ]]; then
   done
   [[ "$down" == true ]] || { echo 'ERROR: HPA did not return to two replicas'; exit 1; }
 fi
+phase 'EVIDENCE COLLECTION' 'Retrieving Prometheus metrics and preserving experiment evidence'
 prometheus_api=/api/v1/namespaces/monitoring/services/http:kube-prometheus-stack-prometheus:9090/proxy/api/v1
 end="$(date -u +%s)"
 printf '%s\t%s\n' k6_cpu_cores 'sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="beach",pod=~"beach-k6-.*",container="k6"}[1m]))' >> "$work_dir/promql-queries.tsv"
